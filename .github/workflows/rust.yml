@@ -16,6 +16,17 @@ jobs:
     - uses: actions/checkout@v3
     - name: Install Dependencies
       run: sudo apt install protobuf-compiler redis
+    # Temporary migration-only step: download the resolved lockfile artifact,
+    # commit it, then remove this step and its artifact upload before merging.
+    - name: Resolve migrated dependencies
+      if: github.head_ref == 'upgrade/gtfs-structures-0.52-realtime-0.2' || github.ref_name == 'upgrade/gtfs-structures-0.52-realtime-0.2'
+      run: cargo metadata --format-version 1 > /dev/null
+    - name: Upload migration lockfile
+      if: github.head_ref == 'upgrade/gtfs-structures-0.52-realtime-0.2' || github.ref_name == 'upgrade/gtfs-structures-0.52-realtime-0.2'
+      uses: actions/upload-artifact@v4
+      with:
+        name: migration-cargo-lock
+        path: Cargo.lock
     - name: Build
       run: cargo build --locked --verbose
     - name: Test
