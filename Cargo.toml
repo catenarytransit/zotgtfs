@@ -22,7 +22,7 @@ geo = "0.28.0"
 geo-types = "0.7.11"
 geojson = "0.24.1"
 gtfs-realtime = "0.2.0"
-gtfs-structures = "0.52.0"
+gtfs-structures = "0.52.1"
 polyline = "0.11.0"
 prost = "0.14.1"
 rand = "0.8.5"
@@ -39,3 +39,7 @@ tokio = { version = "1.40.0", features = ["full", "rt-multi-thread"] }
 [[bin]]
 name = "zotgtfs"
 path = "src/main.rs"
+
+# Use the Jiff 1.x GTFS fork until its release is available on crates.io.
+[patch.crates-io]
+gtfs-structures = { git = "https://github.com/catenarytransit/gtfs-structure", rev = "fc2202aa654be4aa7ed11084ad9608f76465e965" }
