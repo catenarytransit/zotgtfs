@@ -1,9 +1,6 @@
 use axum::{Router, extract::State, routing::get};
 
-use gtfs_realtime::vehicle_position::*;
-use gtfs_realtime::*;
 use gtfs_structures::{Gtfs, StopTime, Trip};
-use prost::Message;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

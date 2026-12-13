@@ -3,7 +3,7 @@ mod timezone;
 use gtfs_realtime::vehicle_position::*;
 use gtfs_realtime::*;
 use gtfs_structures::{Gtfs, StopTime, Trip};
-use jiff::{Timestamp, civil::Date};
+use jiff::Timestamp;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -1185,11 +1185,13 @@ fn stop_time_updates_for_match(
                 delay: Some(0),
                 time: Some(midnight_epoch + time as i64),
                 uncertainty: Some(0),
+                scheduled_time: None,
             });
             let departure = stop_time.departure_time.map(|time| StopTimeEvent {
                 delay: Some(0),
                 time: Some(midnight_epoch + time as i64),
                 uncertainty: Some(0),
+                scheduled_time: None,
             });
             (arrival, departure)
         } else if let Some(observation) = observation {
@@ -1197,11 +1199,13 @@ fn stop_time_updates_for_match(
                 delay: Some(observed_delay_secs(observation.arrival_epoch_secs, time)),
                 time: Some(observation.arrival_epoch_secs as i64),
                 uncertainty: Some(0),
+                scheduled_time: None,
             });
             let departure = stop_time.departure_time.map(|time| StopTimeEvent {
                 delay: Some(observed_delay_secs(observation.departure_epoch_secs, time)),
                 time: Some(observation.departure_epoch_secs as i64),
                 uncertainty: Some(0),
+                scheduled_time: None,
             });
             (arrival, departure)
         } else if current_sequence
@@ -1219,6 +1223,7 @@ fn stop_time_updates_for_match(
                     delay: Some(delay),
                     time: Some(midnight_epoch + time as i64 + delay as i64),
                     uncertainty: Some(uncertainty),
+                    scheduled_time: None,
                 }
             });
             let departure = stop_time.departure_time.map(|time| {
@@ -1229,6 +1234,7 @@ fn stop_time_updates_for_match(
                     delay: Some(delay),
                     time: Some(midnight_epoch + time as i64 + delay as i64),
                     uncertainty: Some(uncertainty),
+                    scheduled_time: None,
                 }
             });
             (arrival, departure)
@@ -1244,6 +1250,7 @@ fn stop_time_updates_for_match(
                     delay: Some(observed_delay_secs(observed, scheduled)),
                     time: Some(observed as i64),
                     uncertainty: Some(0),
+                    scheduled_time: None,
                 })
                 .or(departure)
         } else {
@@ -1461,6 +1468,7 @@ async fn update_feeds(state: Arc<AppState>) {
                             gtfs_realtime_version: String::from("2.0"),
                             incrementality: None,
                             timestamp: Some(now),
+                            feed_version: None,
                         };
 
                         let pos_feed = FeedMessage {
@@ -1560,5 +1568,76 @@ mod jiff_regressions {
             la_seconds_past_midnight_from_epoch(epoch("2026-07-01T06:30:00Z")),
             23 * 3600 + 30 * 60
         );
+    }
+}
+
+#[cfg(test)]
+mod gtfs_realtime_compatibility {
+    use super::*;
+
+    #[test]
+    fn scheduled_stop_updates_round_trip_with_prost_014() {
+        let trip = Trip {
+            id: "trip-1".into(),
+            route_id: "route-1".into(),
+            stop_times: vec![StopTime {
+                stop: Arc::new(gtfs_structures::Stop {
+                    id: "stop-1".into(),
+                    ..Default::default()
+                }),
+                stop_sequence: 10,
+                arrival_time: Some(25 * 3600),
+                departure_time: Some(25 * 3600 + 30),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let matched = TripMatch {
+            trip_id: trip.id.clone(),
+            route_id: trip.route_id.clone(),
+            start_time: 25 * 3600,
+            schedule_start_time: 25 * 3600,
+            score: 0.0,
+            delay_secs: 0,
+            current_stop_sequence: Some(10),
+            stop_id: Some("stop-1".into()),
+        };
+        let midnight = 1_800_000_000_i64;
+        let updates = stop_time_updates_for_match(&trip, &matched, None, midnight);
+        assert_eq!(updates.len(), 1);
+        let feed = FeedMessage {
+            header: FeedHeader {
+                gtfs_realtime_version: "2.0".into(),
+                timestamp: Some(midnight as u64),
+                ..Default::default()
+            },
+            entity: vec![FeedEntity {
+                id: "tu_1".into(),
+                trip_update: Some(TripUpdate {
+                    trip: TripDescriptor {
+                        trip_id: Some(trip.id),
+                        route_id: Some(trip.route_id),
+                        start_time: Some(format_gtfs_time(matched.schedule_start_time)),
+                        ..Default::default()
+                    },
+                    stop_time_update: updates,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+        };
+        let decoded = FeedMessage::decode(feed.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded, feed);
+        let update = decoded.entity[0].trip_update.as_ref().unwrap();
+        assert_eq!(update.trip.start_time.as_deref(), Some("25:00:00"));
+        let stop = &update.stop_time_update[0];
+        assert_eq!(stop.stop_sequence, Some(10));
+        assert_eq!(stop.stop_id.as_deref(), Some("stop-1"));
+        let arrival = stop.arrival.as_ref().unwrap();
+        assert_eq!(arrival.time, Some(midnight + 25 * 3600));
+        assert_eq!(arrival.delay, Some(0));
+        assert_eq!(arrival.scheduled_time, None);
+        assert_eq!(stop.departure.as_ref().unwrap().time, Some(midnight + 25 * 3600 + 30));
+        assert_eq!(decoded.header.feed_version, None);
     }
 }

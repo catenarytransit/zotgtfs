@@ -47,14 +47,12 @@ pub(super) fn trip_runs_today(gtfs: &Gtfs, trip: &Trip, now: u64) -> bool {
     if let Some(exception) = gtfs.calendar_dates.get(&trip.service_id).and_then(|dates| {
         dates
             .iter()
-            .find(|exception| exception.date.to_string().parse::<Date>().ok() == Some(date))
+            .find(|exception| exception.date == date)
     }) {
         return exception.exception_type == gtfs_structures::Exception::Added;
     }
     gtfs.calendar.get(&trip.service_id).is_some_and(|calendar| {
-        if date < calendar.start_date.to_string().parse::<Date>().unwrap()
-            || date > calendar.end_date.to_string().parse::<Date>().unwrap()
-        {
+        if date < calendar.start_date || date > calendar.end_date {
             return false;
         }
         match date.weekday() {
